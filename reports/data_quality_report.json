@@ -1,0 +1,9 @@
+{
+    "total_records": 1000,
+    "total_columns": 5,
+    "missing_values": 0,
+    "duplicate_records": 0,
+    "invalid_prices": 0,
+    "invalid_ratings": 0,
+    "schema_validation": "PASSED"
+}
