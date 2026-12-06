@@ -1,0 +1,4 @@
+2026-12-06 13:44:04,769 - INFO - Scraper started successfully
+2026-12-06 13:44:04,770 - WARNING - Some data may be missing
+2026-12-06 13:44:04,770 - ERROR - Failed to fetch a webpage
+2026-12-06 13:44:04,770 - CRITICAL - Pipeline execution failed

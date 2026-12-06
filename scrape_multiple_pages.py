@@ -1,54 +1,121 @@
+
 import requests
+import logging
+
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
-import csv
-import json
 
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+
+
+# Configure retry strategy
+retry_strategy = Retry(
+    total=3,
+    backoff_factor=1,
+    status_forcelist=[500, 502, 503, 504],
+    allowed_methods=["GET"]
+)
+
+
+# Create reusable session
+session = requests.Session()
+
+session.headers.update({
+    "User-Agent": "Mozilla/5.0 (compatible; BookScraper/1.0)"
+})
+
+adapter = HTTPAdapter(max_retries=retry_strategy)
+
+session.mount("https://", adapter)
+
+# Reusable page-fetching function
+def fetch_page(url):
+
+    try:
+        response = session.get(url, timeout=10)
+        response.raise_for_status()
+
+        logging.info("Successfully fetched: %s", url)
+
+        return response.text
+
+    except requests.exceptions.RequestException as e:
+
+        logging.error("Request failed for %s: %s", url, e)
+
+        return None
+
+
+# Main scraping process
 base_url = "https://books.toscrape.com/"
+
+current_url=base_url
 
 book_records = []
 
-# Scrape pages 1 to 5
-for page_number in range(1, 51):
-    if page_number == 1:
-        page_url = base_url
-    else:
-        page_url = urljoin(
-            base_url,
-            f"catalogue/page-{page_number}.html"
-        )
+while current_url:
 
-    print(f"Scraping page {page_number}: {page_url}")
+    logging.info("Scraping URL: %s", current_url)
 
-    response = requests.get(page_url)
+    html = fetch_page(current_url)
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    if html is None:
+        break
 
-    books = soup.find_all(
-        "article",
-        class_="product_pod"
-    )
+    soup = BeautifulSoup(html, "html.parser")
+
+    books = soup.find_all("article", class_="product_pod")
 
     for book in books:
+        
+    # Extract title safely
+        title_element = book.find("h3")
 
-        title = book.find("h3").find("a").get("title")
+        if title_element and title_element.find("a"):
+            title = title_element.find("a").get("title")
+        else:
+            title = None
 
-        price = book.find(
-            "p",
-            class_="price_color"
-        ).get_text(strip=True).replace("Â", "")
+    # Extract price safely
+        price_element = book.find("p", class_="price_color")
 
+        if price_element:
+            price = price_element.get_text(strip=True).replace("Â", "")
+        else:
+            price = None
+
+    # Extract rating safely
         rating_element = book.find("p", class_="star-rating")
-        rating = rating_element.get("class")[1]
 
-        availability = book.find(
-            "p",
-            class_="availability"
-        ).get_text(strip=True)
+        if rating_element and len(rating_element.get("class", [])) > 1:
+            rating = rating_element.get("class")[1]
+        else:
+            rating = None
 
-        relative_url = book.find("h3").find("a").get("href")
-        product_url = urljoin(page_url, relative_url)
+    # Extract availability safely
+        availability_element = book.find("p", class_="availability")
 
+        if availability_element:
+            availability = availability_element.get_text(strip=True)
+        else:
+            availability = None
+
+    # Extract product URL safely
+        if title_element and title_element.find("a"):
+            relative_url = title_element.find("a").get("href")
+
+            if relative_url:
+                product_url = urljoin(current_url, relative_url)
+            else:
+                product_url = None
+        else:
+            product_url = None
+
+    # Create dictionary
         book_data = {
             "title": title,
             "price": price,
@@ -59,46 +126,23 @@ for page_number in range(1, 51):
 
         book_records.append(book_data)
 
-    print(f"Books collected so far: {len(book_records)}")
+
+    logging.info(
+        "Books collected so far: %s",
+        len(book_records)
+    )
+
+    next_button = soup.find("li", class_="next")
+
+    if next_button:
+        next_page = next_button.find("a").get("href")
+        current_url = urljoin(current_url, next_page)
+
+    else:
+        current_url = None
+
 
 print("\nScraping completed!")
 print("Total books extracted:", len(book_records))
-
-print("\nFirst book:")
-print(book_records[0])
-
-print("\nLast book:")
-print(book_records[-1])
-
-# Export records to CSV
-with open("books_raw.csv", "w", newline="", encoding="utf-8") as file:
-
-    writer = csv.DictWriter(
-        file,
-        fieldnames=[
-            "title",
-            "price",
-            "rating",
-            "availability",
-            "product_url"
-        ]
-    )
-
-    writer.writeheader()
-
-    # converting into csv
-    writer.writerows(book_records)
-
-print("CSV file created successfully!")
-
-# Export records to JSON
-with open("books_raw.json", "w", encoding="utf-8") as file:
-
-    json.dump(
-        book_records,
-        file,
-        indent=4,
-        ensure_ascii=False
-    )
-
-print("JSON file created successfully!")
+print("First book:", book_records[0] if book_records else None)
+print("Last book:", book_records[-1] if book_records else None)
